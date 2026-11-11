@@ -47,6 +47,10 @@ function createMemoryDatabase() {
     async execute(sql, values = []) {
       const statement = sql.replace(/\s+/g, " ").trim().toLowerCase();
 
+      if (statement === "select 1 from projects limit 0" || statement === "select 1 from contacts limit 0") {
+        return [[], []];
+      }
+
       if (statement === "select * from projects order by id desc") {
         return [[...projects].sort((a, b) => b.id - a.id), []];
       }
@@ -239,6 +243,30 @@ test("project CRUD, validation, contact form, and student profile work", async (
     message: "This is a test contact message.",
   }]);
 
+  for (let attempt = 1; attempt < 10; attempt += 1) {
+    const response = await fetch(`${baseUrl}/api/contact`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Test User",
+        email: `test-${attempt}@example.com`,
+        message: "This is a rate-limit test contact message.",
+      }),
+    });
+    assert.equal(response.status, 201);
+  }
+  const rateLimitedContactResponse = await fetch(`${baseUrl}/api/contact`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "Test User",
+      email: "test-over-limit@example.com",
+      message: "This message should be rejected by the contact rate limit.",
+    }),
+  });
+  assert.equal(rateLimitedContactResponse.status, 429);
+  assert.equal(database.contacts.length, 10);
+
   const throttledLoginResults = [];
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const response = await fetch(`${baseUrl}/api/login`, {
@@ -256,4 +284,43 @@ test("project CRUD, validation, contact form, and student profile work", async (
   assert.match(page, /id="projectForm"/);
   assert.match(page, /Md\. Fuad Naheean/);
   assert.match(page, /CSE309 · Web Application and Internet/);
+  assert.match(page, /href="https:\/\/github\.com\/fuadnaheean"/);
+  assert.doesNotMatch(page, /hello@fuad\.dev/);
+});
+
+test("health reports an unavailable schema without exposing database errors", async () => {
+  const checkedTables = [];
+  const incompleteDatabase = {
+    async execute(sql) {
+      checkedTables.push(sql);
+      if (sql.includes("projects")) {
+        return [[], []];
+      }
+
+      const error = new Error("Table 'portfolio.contacts' doesn't exist");
+      error.code = "ER_NO_SUCH_TABLE";
+      throw error;
+    },
+  };
+  const incompleteSchemaServer = createApp(incompleteDatabase).listen(0);
+  const originalConsoleError = console.error;
+  console.error = () => {};
+
+  try {
+    await new Promise((resolve) => incompleteSchemaServer.once("listening", resolve));
+    const response = await fetch(`http://127.0.0.1:${incompleteSchemaServer.address().port}/api/health`);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {
+      error: "Database unavailable or schema not ready. Check XAMPP MySQL and import database/portfolio.sql.",
+    });
+    assert.deepEqual(checkedTables, [
+      "SELECT 1 FROM projects LIMIT 0",
+      "SELECT 1 FROM contacts LIMIT 0",
+    ]);
+  } finally {
+    console.error = originalConsoleError;
+    await new Promise((resolve, reject) => {
+      incompleteSchemaServer.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
 });

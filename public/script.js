@@ -90,8 +90,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const artwork = document.createElement("a");
     artwork.className = `project-art project-art-${project.theme}`;
-    artwork.href = `mailto:hello@fuad.dev?subject=${encodeURIComponent(`Tell me about ${project.title}`)}`;
+    artwork.href = "#contact";
     artwork.setAttribute("aria-label", `Ask about the ${project.title} project`);
+    artwork.addEventListener("click", () => {
+      if (!contactForm.elements.message.value.trim()) {
+        contactForm.elements.message.value = `I'm interested in the ${project.title} project.`;
+      }
+    });
 
     const artworkHeader = document.createElement("div");
     artworkHeader.className = "project-art-top";

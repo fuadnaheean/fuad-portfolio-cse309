@@ -24,6 +24,25 @@ const loginRateLimit = rateLimit({
     res.status(429).json({ error: "Too many login attempts. Please wait 15 minutes and try again." });
   },
 });
+const contactRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    res.status(429).json({ error: "Too many messages. Please wait 15 minutes before trying again." });
+  },
+});
+const databaseUnavailableCodes = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ENOTFOUND",
+  "ETIMEDOUT",
+  "PROTOCOL_CONNECTION_LOST",
+  "ER_ACCESS_DENIED_ERROR",
+  "ER_BAD_DB_ERROR",
+  "ER_NO_SUCH_TABLE",
+]);
 
 function signSession(expiration) {
   return createHmac("sha256", sessionSecret).update(String(expiration)).digest("hex");
@@ -68,6 +87,11 @@ function secureStringEquals(value, expected) {
   const received = Buffer.from(value);
   const target = Buffer.from(expected);
   return received.length === target.length && timingSafeEqual(received, target);
+}
+
+async function verifyDatabase(database) {
+  await database.execute("SELECT 1 FROM projects LIMIT 0");
+  await database.execute("SELECT 1 FROM contacts LIMIT 0");
 }
 
 function createApp(database = pool) {
@@ -154,7 +178,7 @@ function createApp(database = pool) {
 
   app.get("/api/health", async (_req, res, next) => {
     try {
-      await database.query("SELECT 1");
+      await verifyDatabase(database);
       return res.json({ status: "ok", database: "MySQL" });
     } catch (error) {
       return next(error);
@@ -279,7 +303,7 @@ function createApp(database = pool) {
     }
   });
 
-  app.post("/api/contact", async (req, res, next) => {
+  app.post("/api/contact", contactRateLimit, async (req, res, next) => {
     const { name, email, message } = req.body ?? {};
     const cleanName = typeof name === "string" ? name.trim() : "";
     const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
@@ -325,9 +349,9 @@ function createApp(database = pool) {
     if (error.status === 413) {
       return res.status(413).json({ error: "Request body is too large." });
     }
-    if (error.code === "ECONNREFUSED" || error.code === "ENOTFOUND") {
+    if (databaseUnavailableCodes.has(error.code)) {
       return res.status(503).json({
-        error: "Database unavailable. Start XAMPP MySQL and import database/portfolio.sql.",
+        error: "Database unavailable or schema not ready. Check XAMPP MySQL and import database/portfolio.sql.",
       });
     }
 
@@ -346,13 +370,13 @@ async function startServer() {
 
   const server = app.listen(port, () => {
     console.log(`Portfolio server listening at http://localhost:${port}`);
-    pool.query("SELECT 1")
+    verifyDatabase(pool)
       .then(() => {
         console.log(`Connected to MySQL database "${process.env.DB_NAME || "portfolio"}".`);
       })
       .catch((error) => {
         console.error(
-          "MySQL is unavailable. Start XAMPP MySQL and import database/portfolio.sql:",
+          "MySQL is unavailable or the schema is not ready. Start XAMPP MySQL and import database/portfolio.sql:",
           error.message,
         );
       });

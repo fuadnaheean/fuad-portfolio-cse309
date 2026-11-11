@@ -82,8 +82,11 @@ Select **Manage projects** and enter the value of `DEMO_PASSWORD` (default
 issues a signed, HTTP-only, SameSite=Strict cookie valid for eight hours;
 project creation, editing, and deletion require that session. The login API is
 limited to five attempts per 15 minutes. Use **Log out** to clear the session.
-This shared demo password is for local coursework only, not production
-authentication.
+The public contact form is limited to ten submissions per IP per 15 minutes.
+This shared demo password is intentionally simple for local coursework only;
+it is not production authentication. Do not expose this demo to the public
+internet. For a real deployment, replace the shared-password model with
+individual accounts and securely hashed passwords, and use HTTPS.
 
 ## REST API
 
@@ -97,7 +100,7 @@ authentication.
 | `GET` | `/api/auth/status` | Check the current demo session |
 | `POST` | `/api/login` | Start a demo session |
 | `POST` | `/api/logout` | End the demo session |
-| `GET` | `/api/health` | Check API and database connection |
+| `GET` | `/api/health` | Check API, database connection, and required tables |
 | `POST` | `/api/contact` | Save a contact form message |
 
 The **Manage projects** panel on the portfolio uses the project API to create,
